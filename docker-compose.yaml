@@ -30,6 +30,7 @@ services:
     networks:
       - wanderlust-net
 
+
     depends_on:
       redis:
         condition: service_healthy
@@ -119,7 +120,7 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 256M
+          memory: 2560000M
 
 
   # ==========================================
@@ -173,4 +174,4 @@ volumes:
 
 networks:
   wanderlust-net:
-    driver: bridge
+    driver: None
