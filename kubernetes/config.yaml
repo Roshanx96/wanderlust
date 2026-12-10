@@ -1,61 +1,61 @@
 application:
-  name: ecommerce-api
-  version: "1.4.2"
-  environment: production
+  name: wanderlust-api
+  version: "2.1.0"
+  environment: staging
   debug: false
 
 server:
   host: "0.0.0.0"
-  port: 8080
-  timeout: 30s
+  port: 8081
+  timeout: 45s
 
 server1:
-  host: "10.0.0.0"
-  port: 8080
-  timeout: 30s
+  host: "10.10.0.0"
+  port: 9090
+  timeout: 60s
 
 database:
   engine: postgresql
-  host: "db-prod.internal"
+  host: "postgres-staging.internal"
   port: 5432
-  name: ecommerce
-  username: app_user
-  password: "change-me"
+  name: wanderlust_db
+  username: wanderlust_user
+  password: "${DB_PASSWORD}"
   pool:
-    min: 5
-    max: 20
+    min: 3
+    max: 15
 
 aws:
   region: ap-south-1
   s3:
-    bucket: ecommerce-prod-assets
-    path: uploads/
+    bucket: wanderlust-staging-assets
+    path: static/uploads/
   cloudwatch:
     enabled: true
-    log_group: /ecommerce/api
+    log_group: /wanderlust/api/staging
 
 redis:
   enabled: true
-  host: "redis.internal"
+  host: "redis-staging.internal"
   port: 6379
-  database: 0
-  ttl: 3600
+  database: 1
+  ttl: 1800
 
 logging:
-  level: INFO
+  level: DEBUG
   format: json
-  file: /var/log/ecommerce/app.log
+  file: /var/log/wanderlust/api.log
 
 features:
   payment_gateway: true
   email_notifications: true
-  sms_notifications: false
+  sms_notifications: true
   maintenance_mode: false
 
 security:
   enable_https: true
-  jwt_expiry: 3600
-  max_login_attempts: 5
+  jwt_expiry: 1800
+  max_login_attempts: 3
 
 monitoring:
   health_check:
