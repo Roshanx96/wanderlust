@@ -1,321 +1,66 @@
 pipeline {
-
     agent any
-
-    // =====================================================
-    // PARAMETERS
-    // =====================================================
-
     parameters {
-
-        string(
-            name: 'FRONTEND_TAG',
-            defaultValue: 'latest',
-            description: 'Docker tag for frontend image'
-        )
-
-        string(
-            name: 'BACKEND_TAG',
-            defaultValue: 'latest',
-            description: 'Docker tag for backend image'
-        )
+        string(name: 'FRONTEND_TAG', defaultValue: 'latest', description: 'Docker tag for frontend')
+        string(name: 'BACKEND_TAG', defaultValue: 'latest', description: 'Docker tag for backend')
     }
-
-    // =====================================================
-    // ENVIRONMENT VARIABLES
-    // =====================================================
-
     environment {
-
-        GIT_REPO = 'https://github.com/Roshanx96/wanderlust.git'
-
-        GIT_BRANCH = 'main'
-
-        FRONTEND_IMAGE = 'roshanx/wanderlust-frontend'
-
-        BACKEND_IMAGE = 'roshanx/wanderlust-backend'
-
-        APP_NAME = 'wanderlust'
+        GIT_CREDENTIALS = credentials('github-credentials') // Set up in Jenkins
     }
-
-    // =====================================================
-    // PIPELINE OPTIONS
-    // =====================================================
-
-    options {
-
-        timestamps()
-
-        disableConcurrentBuilds()
-
-        timeout(time: 30, unit: 'MINUTES')
-
-        buildDiscarder(logRotator(
-            numToKeepStr: '10',
-            artifactNumToKeepStr: '5'
-        ))
-    }
-
     stages {
-
-        // =================================================
-        // 1. VALIDATE PARAMETERS
-        // =================================================
-
         stage('Validate Parameters') {
-
             steps {
-
                 script {
-
                     if (!params.FRONTEND_TAG?.trim()) {
-                        error('FRONTEND_TAG is required')
+                        error("FRONTEND_TAG parameter is required.")
                     }
-
                     if (!params.BACKEND_TAG?.trim()) {
-                        error('BACKEND_TAG is required')
+                        error("BACKEND_TAG parameter is required.")
                     }
-
-                    def tagPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
-
-                    if (!(params.FRONTEND_TAG ==~ tagPattern)) {
-                        error('Invalid FRONTEND_TAG')
-                    }
-
-                    if (!(params.BACKEND_TAG ==~ tagPattern)) {
-                        error('Invalid BACKEND_TAG')
-                    }
-
-                    echo 'Docker image tags validated successfully.'
                 }
             }
         }
-
-        // =================================================
-        // 2. CHECKOUT SOURCE CODE
-        // =================================================
-
         stage('Checkout') {
-
             steps {
-
-                git(
-                    url: "${GIT_REPO}",
-                    branch: "${GIT_BRANCH}",
-                    credentialsId: 'github-credentials'
-                )
-
-                script {
-
-                    env.GIT_COMMIT_ID = sh(
-                        script: 'git rev-parse --short HEAD',
-                        returnStdout: true
-                    ).trim()
-
-                    echo "Checked out commit: ${GIT_COMMIT_ID}"
-                }
+                git url: 'https://github.com/Roshanx96/wanderlust.git', branch: 'main', credentialsId: "${GIT_CREDENTIALS}"
             }
         }
-
-        // =================================================
-        // 3. UPDATE KUBERNETES MANIFESTS
-        // =================================================
-
         stage('Update Kubernetes Manifests') {
-
             steps {
-
                 script {
-
-                    echo 'Updating frontend image tag...'
-
+                    // Update frontend image tag
                     sh """
-                        sed -i -E \
-                        's|(image:[[:space:]]*${FRONTEND_IMAGE}:).*|\\1${params.FRONTEND_TAG}|' \
-                        kubernetes/frontend-deployment.yaml
-                    """
-
-                    echo 'Updating backend image tag...'
-
-                    sh """
-                        sed -i -E \
-                        's|(image:[[:space:]]*${BACKEND_IMAGE}:).*|\\1${params.BACKEND_TAG}|' \
-                        kubernetes/backend-deployment.yaml
-                    """
-
-                    // Verify updated image references
-
-                    sh """
-                        echo 'Frontend image:'
-                        grep 'image:' kubernetes/frontend-deployment.yaml
-
-                        echo 'Backend image:'
-                        grep 'image:' kubernetes/backend-deployment.yaml
+                        sed -i 's|image: roshanx/wanderlust-frontend:[^ ]*|image: roshanx/wanderlust-frontend:${params.FRONTEND_TAG}|g' kubernetes/frontend-deployment.yaml
+                        sed -i 's|image: roshanx/wanderlust-backend:[^ ]*|image: roshanx/wanderlust-backend:${params.BACKEND_TAG}|g' kubernetes/backend-deployment.yaml
                     """
                 }
             }
         }
-
-        // =================================================
-        // 4. VALIDATE MANIFEST CHANGES
-        // =================================================
-
-        stage('Validate Manifest Changes') {
-
-            steps {
-
-                script {
-
-                    sh '''
-                        echo "Checking YAML files..."
-
-                        git diff --check
-
-                        echo "Checking manifest changes..."
-
-                        git diff -- kubernetes/
-
-                        echo "Manifest validation completed."
-                    '''
-                }
-            }
-        }
-
-        // =================================================
-        // 5. COMMIT AND PUSH TO GITHUB
-        // =================================================
-
         stage('Commit & Push Changes') {
-
             steps {
-
                 script {
-
                     sh """
                         git config user.name 'Jenkins CI'
                         git config user.email 'jenkins@yourdomain.com'
-
-                        git add \
-                            kubernetes/frontend-deployment.yaml \
-                            kubernetes/backend-deployment.yaml
+                        git add kubernetes/frontend-deployment.yaml kubernetes/backend-deployment.yaml
+                        git commit -m 'Update image tags: frontend=${params.FRONTEND_TAG}, backend=${params.BACKEND_TAG}' || true
                     """
-
-                    def changesExist = sh(
-                        script: 'git diff --cached --quiet',
-                        returnStatus: true
-                    )
-
-                    if (changesExist == 1) {
-
-                        sh """
-                            git commit -m "Update Kubernetes image tags: frontend=${params.FRONTEND_TAG}, backend=${params.BACKEND_TAG}"
-                        """
-
-                        echo 'Changes committed successfully.'
-
-                        // Authenticate using Jenkins Git credentials
-
-                        withCredentials([
-                            gitUsernamePassword(
-                                credentialsId: 'github-credentials',
-                                gitToolName: 'Default'
-                            )
-                        ]) {
-
-                            sh '''
-                                git push origin HEAD:main
-                            '''
-                        }
-
-                        echo 'Changes pushed successfully to GitHub.'
-
-                    } else if (changesExist == 0) {
-
-                        echo 'No manifest changes detected. Skipping commit and push.'
-
-                    } else {
-
-                        error('Unable to check staged Git changes.')
+                    withCredentials([usernamePassword(credentialsId: 'github-credentials', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
+                        sh '''
+                            git remote set-url origin https://$GIT_USER:$GIT_TOKEN@github.com/Roshanx96/wanderlust.git
+                            git push origin main
+                        '''
                     }
                 }
             }
         }
-
-        // =================================================
-        // 6. DISPLAY DEPLOYMENT INFORMATION
-        // =================================================
-
-        stage('Deployment Information') {
-
-            steps {
-
-                echo """
-                ==========================================
-                  WANDERLUST CD PIPELINE
-                ==========================================
-
-                  Frontend Image:
-                  ${FRONTEND_IMAGE}:${FRONTEND_TAG}
-
-                  Backend Image:
-                  ${BACKEND_IMAGE}:${BACKEND_TAG}
-
-                  Git Branch:
-                  ${GIT_BRANCH}
-
-                  Git Commit:
-                  ${GIT_COMMIT_ID}
-
-                ==========================================
-                  Kubernetes manifests updated.
-                ==========================================
-                """
-            }
-        }
     }
-
-    // =====================================================
-    // POST BUILD ACTIONS
-    // =====================================================
-
     post {
-
-        success {
-
-            echo '''
-            ==========================================
-              WANDERLUST CD PIPELINE SUCCESSFUL
-            ==========================================
-              Kubernetes manifests updated.
-              GitHub changes pushed successfully.
-            ==========================================
-            '''
-        }
-
         failure {
-
-            echo '''
-            ==========================================
-              WANDERLUST CD PIPELINE FAILED
-            ==========================================
-              Check Jenkins console output.
-            ==========================================
-            '''
+            echo 'CD pipeline failed.'
         }
-
-        unstable {
-
-            echo 'CD pipeline completed with unstable status.'
-        }
-
-        always {
-
-            echo 'CD Pipeline execution completed.'
-        }
-
-        cleanup {
-
-            echo 'Performing CD pipeline cleanup.'
+        success {
+            echo 'CD pipeline completed successfully.'
         }
     }
 }
